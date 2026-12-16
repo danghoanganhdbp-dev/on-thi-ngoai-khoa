@@ -2219,8 +2219,9 @@ img {
 }
 
 .lightbox-img.is-zoomed {
+  flex-shrink: 0;
   min-width: 0;
-  width: 155%;
+  width: 165%;
   max-width: none;
   max-height: none;
   margin: auto;
