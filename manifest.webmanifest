@@ -1,0 +1,26 @@
+{
+  "name": "Ôn Thi Ngoại Khoa",
+  "short_name": "Ngoại Khoa",
+  "description": "Ngân hàng trắc nghiệm Ngoại khoa đã đối chiếu tài liệu — Ôn luyện & Thi thử.",
+  "lang": "vi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0A0E14",
+  "theme_color": "#0A0E14",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

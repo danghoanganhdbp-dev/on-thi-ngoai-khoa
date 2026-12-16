@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A0E14" />
+  <meta name="description" content="Ngân hàng ôn thi trắc nghiệm Ngoại khoa B1–B12 đã đối chiếu tài liệu lâm sàng." />
+  <title>Ngoại khoa Master — Ôn thi Trắc nghiệm Ngoại khoa</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('nk_quiz_theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <header class="app-header" id="app-header"></header>
+    <div class="top-progress-track" id="top-progress-track" hidden>
+      <div class="top-progress-fill" id="top-progress-fill" style="width: 0%"></div>
+    </div>
+
+    <main class="app-scroll" id="app-scroll" aria-live="polite">
+      <div class="loading-card">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <p>Đang tải ngân hàng 1.473 câu hỏi Ngoại khoa...</p>
+      </div>
+    </main>
+
+    <nav class="bottom-bar" id="bottom-bar" hidden aria-label="Điều hướng câu hỏi"></nav>
+  </div>
+
+  <div class="overlay-backdrop" id="overlay-backdrop"></div>
+  <section class="bottom-sheet" id="bottom-sheet" role="dialog" aria-modal="true" aria-label="Danh sách câu hỏi"></section>
+  <section class="dialog-card" id="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"></section>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Phóng to hình ảnh lâm sàng">
+    <div class="lightbox-top">
+      <span class="lightbox-caption" id="lightbox-caption"></span>
+      <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Đóng ảnh phóng to">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <img class="lightbox-img" id="lightbox-img" src="" alt="Hình ảnh lâm sàng câu hỏi" />
+    <div class="lightbox-hint">Chạm vào ảnh để phóng to 1.65× • Nhấn Esc hoặc nút Đóng để quay lại</div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
