@@ -355,6 +355,31 @@ img {
   }
 }
 
+@media (max-width: 420px) {
+  .app-header {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .header-left {
+    gap: 6px;
+  }
+  .header-right {
+    gap: 4px;
+  }
+  .icon-btn {
+    padding: 0 6px;
+  }
+  .timer-pill {
+    padding: 4px 7px;
+  }
+  .header-submit-btn {
+    padding: 8px 9px;
+  }
+  .app-subtitle {
+    font-size: 11.5px;
+  }
+}
+
 /* Progress Bar */
 .top-progress-track {
   position: sticky;

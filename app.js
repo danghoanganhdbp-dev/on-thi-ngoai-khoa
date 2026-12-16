@@ -556,7 +556,7 @@ function renderHeader() {
         `<button class="icon-btn" type="button" data-action="go-home" aria-label="Thoát thi thử">${ICONS.back}</button>` +
         `<div class="app-title-group">` +
           `<div class="app-title">Thi thử</div>` +
-          `<div class="app-subtitle">Câu ${state.examIndex + 1}/${items.length} · Đã làm ${answeredCount}</div>` +
+          `<div class="app-subtitle">Câu ${state.examIndex + 1}/${items.length} · ${answeredCount} làm</div>` +
         `</div>` +
       `</div>` +
       `<div class="header-right">` +

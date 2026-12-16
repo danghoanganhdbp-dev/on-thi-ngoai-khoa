@@ -1,4 +1,4 @@
-const CACHE_NAME = "ngoai-khoa-v3";
+const CACHE_NAME = "ngoai-khoa-v4";
 const CORE_SHELL = [
   "./",
   "./index.html",
