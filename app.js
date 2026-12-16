@@ -110,6 +110,8 @@ const state = {
   reviewFilter: 'all',
   expandedReviewIds: {},
   homeNotice: '',
+  searchEmptyQuery: '',
+  navFilter: 'all',
   sheetOpen: false,
   confirmOpen: false
 };
@@ -138,6 +140,49 @@ function escapeHtml(str) {
 
 function cleanSourceAnswer(str) {
   return String(str || '').replace(/`/g, '').trim();
+}
+
+function renderInlineText(str) {
+  const escaped = escapeHtml(str || '');
+  return escaped.replace(/`([^`]+)`/g, '<span class="inline-code">$1</span>');
+}
+
+function formatReferenceSource(raw) {
+  if (!raw) return 'Tài liệu ngoại khoa';
+  const parts = String(raw).split(';').map((s) => s.trim().replace(/^`+|`+$/g, '')).filter(Boolean);
+  if (!parts.length) return 'Tài liệu ngoại khoa';
+  return parts.map((part) => {
+    if (/^https?:\/\//i.test(part)) {
+      let label = part;
+      try {
+        const u = new URL(part);
+        label = u.hostname.replace(/^www\./, '');
+      } catch {
+        // Keep raw URL text if malformed
+      }
+      return `<a class="ref-link" href="${escapeHtml(part)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+    }
+    const base = part.split('/').pop() || part;
+    const cleanName = base.replace(/\.md$/i, '').trim();
+    return escapeHtml(cleanName || part);
+  }).join(' · ');
+}
+
+function formatSourcesList(sources) {
+  if (!Array.isArray(sources) || !sources.length) return 'Bộ đề cương gốc';
+  return sources.map((s) => {
+    return String(s || '')
+      .replace(/,\s*para\s+\d+(?:\.\.para\s+\d+)?/gi, '')
+      .replace(/`/g, '')
+      .trim();
+  }).filter(Boolean).join(' • ');
+}
+
+function getTopicShortTitle(t) {
+  const title = String(t && t.title ? t.title : '');
+  const code = getTopicDisplayCode(t && t.topic_id ? t.topic_id : '');
+  const stripped = title.replace(new RegExp(`^${code}\\s*[-—:]\\s*`, 'i'), '').trim();
+  return stripped || title;
 }
 
 function resolveImageUrl(path) {
@@ -266,7 +311,7 @@ function renderExplanationBlock(q, showRetry) {
   if (q.verification_status === 'conflict_outline_vs_ref' || q.warning_tag === '[CANH_BAO: LECH_DAP_AN]') {
     warnHtml =
       `<div class="warning-banner">` +
-        `<div class="warning-banner-head">${ICONS.alertTriangle} ${escapeHtml(q.warning_tag || '[CANH_BAO: LECH_DAP_AN]')} — Đối chiếu Đề cương & Tài liệu</div>` +
+        `<div class="warning-banner-head">${ICONS.alertTriangle} Cảnh báo: Lệch đáp án đề cương & tài liệu</div>` +
         `<div class="warning-banner-body">` +
           `Đáp án giữa đề cương gốc và tài liệu tham chiếu có sai khác:` +
           `<div class="conflict-compare">` +
@@ -276,13 +321,20 @@ function renderExplanationBlock(q, showRetry) {
         `</div>` +
       `</div>`;
   } else if (q.warning_tag && q.warning_tag !== 'none') {
-    const bodyMsg = q.warning_tag === '[CANH_BAO: ANH_BI_CUT]'
-      ? 'Ảnh chụp gốc bị cắt mất một phần chữ ở mép ảnh. Hãy mở ảnh đính kèm để tự kiểm tra trực tiếp.'
-      : 'Câu hỏi này đang thiếu đáp án đầy đủ hoặc cần đối chiếu thêm từ tài liệu chuyên ngành.';
+    let warnHead = 'Cảnh báo: Câu hỏi cần kiểm tra thêm';
+    let bodyMsg = 'Câu hỏi này đang thiếu đáp án đầy đủ hoặc cần đối chiếu thêm từ tài liệu chuyên ngành.';
+    if (q.warning_tag === '[CANH_BAO: ANH_BI_CUT]') {
+      warnHead = 'Cảnh báo: Ảnh đề gốc bị cắt mép';
+      bodyMsg = q.images && q.images.length > 0
+        ? 'Ảnh chụp gốc bị cắt một phần chữ ở mép ảnh. Hãy mở ảnh đính kèm để tự kiểm tra trực tiếp.'
+        : 'Ảnh chụp đề gốc bị cắt một phần chữ ở mép ảnh; nội dung đã được khôi phục tối đa từ ngữ cảnh để bạn tham khảo.';
+    } else if (q.warning_tag === '[CANH_BAO: THIEU_DAP_AN]') {
+      warnHead = 'Cảnh báo: Đề thiếu đáp án gốc';
+    }
     warnHtml =
       `<div class="warning-banner">` +
-        `<div class="warning-banner-head">${ICONS.alertTriangle} ${escapeHtml(q.warning_tag)}</div>` +
-        `<div class="warning-banner-body">${bodyMsg}${srcAns && srcAns !== 'none' ? ` (Nguồn gốc ghi: <code>${escapeHtml(srcAns)}</code>)` : ''}</div>` +
+        `<div class="warning-banner-head">${ICONS.alertTriangle} ${escapeHtml(warnHead)}</div>` +
+        `<div class="warning-banner-body">${escapeHtml(bodyMsg)}${srcAns && srcAns !== 'none' ? ` (Nguồn gốc ghi: <span class="inline-code">${escapeHtml(srcAns)}</span>)` : ''}</div>` +
       `</div>`;
   }
 
@@ -301,10 +353,10 @@ function renderExplanationBlock(q, showRetry) {
         `<span class="explanation-title">${ICONS.book} Giải thích lâm sàng & Tài liệu</span>` +
         ansBadge +
       `</div>` +
-      `<p class="explanation-text">${escapeHtml(q.explanation || 'Chưa có giải thích chi tiết.')}</p>` +
+      `<p class="explanation-text">${renderInlineText(q.explanation || 'Chưa có giải thích chi tiết.')}</p>` +
       `<div class="ref-box">` +
-        `<div><strong>Nguồn tài liệu:</strong> <span class="ref-path">${escapeHtml(q.reference_source || 'Không rõ')}</span></div>` +
-        `<div><strong>Bộ đề gốc:</strong> <span class="ref-path">${escapeHtml((q.sources || []).join(' • '))}</span></div>` +
+        `<div><strong>Nguồn tài liệu:</strong> <span class="ref-path">${formatReferenceSource(q.reference_source)}</span></div>` +
+        `<div><strong>Bộ đề gốc:</strong> <span class="ref-path">${escapeHtml(formatSourcesList(q.sources))}</span></div>` +
       `</div>` +
       retryBtn +
     `</div>`
@@ -318,42 +370,93 @@ function renderNavigatorCard(mode, questions, activeIdx) {
   const flagsMap = state.examSession && mode === 'exam' ? state.examSession.flags : null;
 
   let answeredCount = 0;
-  const tilesHtml = questions.map((q, idx) => {
+  let unansweredCount = 0;
+  let wrongOrAnsweredCount = 0;
+  let flaggedCount = 0;
+  let warningCount = 0;
+
+  const entries = questions.map((q, idx) => {
     const sel = normalizeAnswer(answersMap[q.id]);
     const hasAns = sel.length > 0;
-    if (hasAns) answeredCount += 1;
-
-    let cls = 'nav-tile';
-    if (idx === activeIdx) cls += ' is-current';
+    let isWrong = false;
+    let isRight = false;
     if (hasAns) {
+      answeredCount += 1;
       if (mode === 'practice') {
         const res = evaluateAnswer(q, sel);
-        if (res.isGradable) cls += res.isCorrect ? ' is-right' : ' is-wrong';
-        else cls += ' is-answered';
+        if (res.isGradable) {
+          isRight = res.isCorrect;
+          isWrong = !res.isCorrect;
+          if (isWrong) wrongOrAnsweredCount += 1;
+        }
       } else {
-        cls += ' is-answered';
+        wrongOrAnsweredCount += 1;
       }
+    } else {
+      unansweredCount += 1;
     }
 
-    const isFlagged = state.flaggedIds.has(q.id) || (flagsMap && flagsMap[q.id]);
-    const flagDot = isFlagged ? '<span class="nav-tile-flag-dot" title="Đã đánh dấu"></span>' : '';
-    const warnDot = q.warning_tag && q.warning_tag !== 'none'
-      ? '<span class="nav-tile-warn-dot" title="Câu có cảnh báo"></span>'
-      : '';
+    const isFlagged = state.flaggedIds.has(q.id) || Boolean(flagsMap && flagsMap[q.id]);
+    if (isFlagged) flaggedCount += 1;
+    const isWarn = Boolean(q.warning_tag && q.warning_tag !== 'none');
+    if (isWarn) warningCount += 1;
 
-    return (
-      `<button class="${cls}" type="button" data-nav-idx="${idx}" aria-label="Chuyển tới câu ${idx + 1}">` +
-        `${idx + 1}${flagDot}${warnDot}` +
-      `</button>`
-    );
-  }).join('');
+    return { q, idx, hasAns, isRight, isWrong, isFlagged, isWarn };
+  });
+
+  const activeFilter = state.navFilter || 'all';
+  const filterDefs = [
+    ['all', `Tất cả (${questions.length})`],
+    ['unanswered', `Chưa làm (${unansweredCount})`],
+    [mode === 'practice' ? 'wrong' : 'answered', mode === 'practice' ? `Sai (${wrongOrAnsweredCount})` : `Đã chọn (${wrongOrAnsweredCount})`],
+    ['flagged', `Đánh dấu (${flaggedCount})`],
+    ['warning', `Cảnh báo (${warningCount})`]
+  ];
+
+  const filtersHtml = filterDefs.map(([key, label]) => (
+    `<button class="sheet-filter-pill${activeFilter === key ? ' is-active' : ''}" type="button" data-nav-filter="${key}">${label}</button>`
+  )).join('');
+
+  const filteredEntries = entries.filter((item) => {
+    if (activeFilter === 'unanswered') return !item.hasAns;
+    if (activeFilter === 'wrong') return item.isWrong;
+    if (activeFilter === 'answered') return item.hasAns;
+    if (activeFilter === 'flagged') return item.isFlagged;
+    if (activeFilter === 'warning') return item.isWarn;
+    return true;
+  });
+
+  const tilesHtml = filteredEntries.length
+    ? filteredEntries.map(({ q, idx, hasAns, isRight, isWrong, isFlagged, isWarn }) => {
+        let cls = 'nav-tile';
+        if (idx === activeIdx) cls += ' is-current';
+        if (hasAns) {
+          if (mode === 'practice') {
+            if (isRight) cls += ' is-right';
+            else if (isWrong) cls += ' is-wrong';
+            else cls += ' is-answered';
+          } else {
+            cls += ' is-answered';
+          }
+        }
+        const flagDot = isFlagged ? '<span class="nav-tile-flag-dot" title="Đã đánh dấu"></span>' : '';
+        const warnDot = isWarn ? '<span class="nav-tile-warn-dot" title="Câu có cảnh báo"></span>' : '';
+        return (
+          `<button class="${cls}" type="button" data-nav-idx="${idx}" aria-label="Chuyển tới câu ${idx + 1}">` +
+            `${idx + 1}${flagDot}${warnDot}` +
+          `</button>`
+        );
+      }).join('')
+    : `<div class="nav-empty-msg">Không có câu hỏi nào trong mục lọc này.</div>`;
 
   const legendHtml = mode === 'practice'
     ? `<span class="legend-item"><span class="legend-dot" style="background:var(--emerald)"></span>Đúng</span>` +
       `<span class="legend-item"><span class="legend-dot" style="background:var(--rose)"></span>Sai</span>` +
+      `<span class="legend-item"><span class="legend-dot" style="background:var(--accent)"></span>Đánh dấu</span>` +
       `<span class="legend-item"><span class="legend-dot" style="background:var(--amber)"></span>Cảnh báo</span>`
-    : `<span class="legend-item"><span class="legend-dot" style="background:var(--accent)"></span>Đã chọn</span>` +
+    : `<span class="legend-item"><span class="legend-tile-swatch"></span>Đã chọn</span>` +
       `<span class="legend-item"><span class="legend-dot" style="background:var(--border-strong)"></span>Chưa làm</span>` +
+      `<span class="legend-item"><span class="legend-dot" style="background:var(--accent)"></span>Đánh dấu</span>` +
       `<span class="legend-item"><span class="legend-dot" style="background:var(--amber)"></span>Cảnh báo</span>`;
 
   const submitCta = mode === 'exam'
@@ -366,6 +469,7 @@ function renderNavigatorCard(mode, questions, activeIdx) {
         `<span class="nav-card-title">Danh sách câu hỏi</span>` +
         `<span class="section-meta">${answeredCount}/${questions.length} đã làm</span>` +
       `</div>` +
+      `<div class="sheet-filters">${filtersHtml}</div>` +
       `<div class="nav-grid">${tilesHtml}</div>` +
       `<div class="nav-legend">${legendHtml}</div>` +
       submitCta +
@@ -395,12 +499,15 @@ function renderBookmarkButton(qId) {
 function renderHeader() {
   if (state.screen === 'home') {
     elProgressTrack.hidden = true;
+    const summary = state.dataset ? state.dataset.summary : null;
+    const uniqueCount = summary ? summary.unique_questions : 1376;
+    const topicCount = state.dataset && state.dataset.topics ? state.dataset.topics.length : 7;
     elHeader.innerHTML =
       `<div class="header-left">` +
         `<div class="brand-mark">${ICONS.cross}</div>` +
         `<div class="app-title-group">` +
           `<div class="app-title">Ngoại khoa Master</div>` +
-          `<div class="app-subtitle">1.376 câu duy nhất • 1.473 câu toàn bộ đề</div>` +
+          `<div class="app-subtitle">${formatNumber(uniqueCount)} câu duy nhất · ${topicCount} chuyên khoa</div>` +
         `</div>` +
       `</div>` +
       `<div class="header-right">${renderThemeButton()}</div>`;
@@ -448,8 +555,8 @@ function renderHeader() {
       `<div class="header-left">` +
         `<button class="icon-btn" type="button" data-action="go-home" aria-label="Thoát thi thử">${ICONS.back}</button>` +
         `<div class="app-title-group">` +
-          `<div class="app-title">Thi thử Ngoại khoa</div>` +
-          `<div class="app-subtitle">Đã làm ${answeredCount} / ${items.length} câu</div>` +
+          `<div class="app-title">Thi thử</div>` +
+          `<div class="app-subtitle">Câu ${state.examIndex + 1}/${items.length} · Đã làm ${answeredCount}</div>` +
         `</div>` +
       `</div>` +
       `<div class="header-right">` +
@@ -483,22 +590,42 @@ function getPoolCount(opts) {
   }).length;
 }
 
+function countBreakdown(questions) {
+  let match = 0;
+  let lookup = 0;
+  let warn = 0;
+  for (const q of questions) {
+    if (q.warning_tag && q.warning_tag !== 'none') warn += 1;
+    else if (q.verification_status === 'verified_no_source_key') lookup += 1;
+    else match += 1;
+  }
+  return { match, lookup, warn, total: questions.length };
+}
+
 function renderHome() {
   elBottomBar.hidden = true;
   elShell.classList.remove('has-bottom-bar');
   const { summary, topics } = state.dataset;
-  const activeTotal = getPoolCount({});
+  const activePool = filterQuestions(state.dataset.questions, {
+    topicId: 'ALL',
+    excludeDuplicates: state.excludeDuplicates,
+    excludeWarnings: state.excludeWarnings
+  });
+  const activeStats = countBreakdown(activePool);
+  const activeTotal = activeStats.total;
+  const activeVerified = activeStats.match + activeStats.lookup;
   const examPoolCount = getPoolCount({ topicId: state.examTopicId, gradableOnly: true });
-  const verifiedTotal = (summary.verified_match_count || 0) + (summary.verified_no_source_key_count || 0);
+  const allExamCount = getPoolCount({ topicId: 'ALL', gradableOnly: true });
   const wrongCount = state.wrongIds.size;
   const flaggedCount = state.flaggedIds.size;
 
   const topicOptionsHtml =
-    `<option value="ALL"${state.examTopicId === 'ALL' ? ' selected' : ''}>Tất cả chuyên khoa (${getPoolCount({ topicId: 'ALL', gradableOnly: true })} câu chấm được)</option>` +
+    `<option value="ALL"${state.examTopicId === 'ALL' ? ' selected' : ''}>Tất cả chuyên khoa (${formatNumber(allExamCount)} câu)</option>` +
     topics.map((t) => {
       const code = getTopicDisplayCode(t.topic_id);
       const cnt = getPoolCount({ topicId: t.topic_id, gradableOnly: true });
-      return `<option value="${escapeHtml(t.topic_id)}"${state.examTopicId === t.topic_id ? ' selected' : ''}>${escapeHtml(code)} — ${escapeHtml(t.title)} (${cnt} câu)</option>`;
+      const shortTitle = getTopicShortTitle(t);
+      return `<option value="${escapeHtml(t.topic_id)}"${state.examTopicId === t.topic_id ? ' selected' : ''}>${escapeHtml(code)} — ${escapeHtml(shortTitle)} (${formatNumber(cnt)} câu)</option>`;
     }).join('');
 
   const countPillsHtml = [20, 40, 60, 'all'].map((cnt) => {
@@ -515,11 +642,17 @@ function renderHome() {
 
   const topicsHtml = topics.map((t) => {
     const code = getTopicDisplayCode(t.topic_id);
-    const total = t.total_questions || 1;
-    const pMatch = Math.round((t.verified_match_count / total) * 100);
-    const pLookup = Math.round((t.verified_no_source_key_count / total) * 100);
-    const pWarn = Math.max(0, 100 - pMatch - pLookup);
-    const activeTopicCount = getPoolCount({ topicId: t.topic_id });
+    const shortTitle = getTopicShortTitle(t);
+    const topicFiltered = filterQuestions(state.dataset.questions, {
+      topicId: t.topic_id,
+      excludeDuplicates: state.excludeDuplicates,
+      excludeWarnings: state.excludeWarnings
+    });
+    const tb = countBreakdown(topicFiltered);
+    const denom = tb.total || 1;
+    const pMatch = Math.round((tb.match / denom) * 100);
+    const pLookup = Math.round((tb.lookup / denom) * 100);
+    const pWarn = tb.total ? Math.max(0, 100 - pMatch - pLookup) : 0;
     const prog = state.practiceProgressByTopic[t.topic_id];
     const answeredDone = prog && prog.answers ? Object.keys(prog.answers).length : 0;
 
@@ -528,9 +661,9 @@ function renderHome() {
         `<div class="topic-top">` +
           `<div>` +
             `<span class="topic-code">${escapeHtml(code)}</span>` +
-            `<div class="topic-name">${escapeHtml(t.title)}</div>` +
+            `<div class="topic-name">${escapeHtml(shortTitle)}</div>` +
           `</div>` +
-          `<span class="topic-count-badge">${formatNumber(activeTopicCount)} câu</span>` +
+          `<span class="topic-count-badge">${formatNumber(tb.total)} câu</span>` +
         `</div>` +
         `<div class="topic-bar" aria-hidden="true">` +
           `<div class="bar-seg-match" style="width:${pMatch}%"></div>` +
@@ -538,12 +671,23 @@ function renderHome() {
           `<div class="bar-seg-warn" style="width:${pWarn}%"></div>` +
         `</div>` +
         `<div class="topic-foot">` +
-          `<span>${t.verified_match_count} khớp • ${t.verified_no_source_key_count} tra cứu • ${t.warning_count} cảnh báo</span>` +
-          `<span class="topic-launch-pill">${answeredDone > 0 ? `Tiếp tục (${answeredDone}/${activeTopicCount})` : 'Luyện tập'} ${ICONS.chevronRight}</span>` +
+          `<span>${tb.match} khớp • ${tb.lookup} tra cứu • ${tb.warn} cảnh báo</span>` +
+          `<span class="topic-launch-pill">${answeredDone > 0 ? `Tiếp tục (${Math.min(answeredDone, tb.total)}/${tb.total})` : 'Luyện tập'} ${ICONS.chevronRight}</span>` +
         `</div>` +
       `</button>`
     );
   }).join('');
+
+  const clearBtnHtml = state.searchQuery
+    ? `<button class="search-clear-btn" type="button" data-action="clear-search" aria-label="Xóa từ khóa tìm kiếm">${ICONS.close}</button>`
+    : '';
+
+  const emptySearchHtml = state.searchEmptyQuery
+    ? `<div class="search-empty-note" role="status">` +
+        `<span>Không tìm thấy câu hỏi nào khớp "${escapeHtml(state.searchEmptyQuery)}" trong bộ lọc hiện tại.</span>` +
+        `<button class="search-empty-reset" type="button" data-action="clear-search">Xóa từ khóa</button>` +
+      `</div>`
+    : '';
 
   elScroll.innerHTML =
     `<div class="home-grid screen-enter">` +
@@ -554,18 +698,20 @@ function renderHome() {
           `<p class="summary-desc">Đã đối chiếu tài liệu PTT/BM và nguồn y khoa chính thức.</p>` +
 
           `<div class="stats-strip">` +
-            `<div class="stat-box"><div class="stat-val">${formatNumber(summary.unique_questions)}</div><div class="stat-lbl">Duy nhất (${formatNumber(summary.total_deck_questions)} tổng)</div></div>` +
-            `<div class="stat-box"><div class="stat-val is-emerald">${formatNumber(verifiedTotal)}</div><div class="stat-lbl">Đã xác minh</div></div>` +
-            `<div class="stat-box"><div class="stat-val is-amber">${formatNumber(summary.warning_count)}</div><div class="stat-lbl">Có cảnh báo</div></div>` +
+            `<div class="stat-box"><div class="stat-val">${formatNumber(activeTotal)}</div><div class="stat-lbl">Đang chọn (${formatNumber(summary.total_deck_questions)} tổng)</div></div>` +
+            `<div class="stat-box"><div class="stat-val is-emerald">${formatNumber(activeVerified)}</div><div class="stat-lbl">Đã xác minh</div></div>` +
+            `<div class="stat-box"><div class="stat-val is-amber">${formatNumber(activeStats.warn)}</div><div class="stat-lbl">Có cảnh báo</div></div>` +
           `</div>` +
 
           `<form class="search-row" id="home-search-form">` +
             `<div class="search-input-wrap">` +
               `<span class="search-icon">${ICONS.search}</span>` +
-              `<input class="search-input" id="home-search-input" type="search" placeholder="Tìm mã câu (B1-001) hoặc từ khóa..." value="${escapeHtml(state.searchQuery)}" aria-label="Tìm kiếm câu hỏi" />` +
+              `<input class="search-input" id="home-search-input" type="search" placeholder="Tìm mã câu (B1-001) hoặc từ khóa" value="${escapeHtml(state.searchQuery)}" aria-label="Tìm kiếm câu hỏi" />` +
+              `${clearBtnHtml}` +
             `</div>` +
             `<button class="search-go-btn" type="submit">Tìm</button>` +
           `</form>` +
+          `${emptySearchHtml}` +
 
           `<div class="switch-stack">` +
             `<div class="switch-row">` +
@@ -838,7 +984,7 @@ function renderResult() {
 
   const filterBtnsHtml = [
     ['all', `Tất cả (${(grade.results || []).length})`],
-    ['wrong', `Câu sai (${filterReviewResults(grade.results || [], 'wrong').length})`],
+    ['wrong', `Chưa đúng (${filterReviewResults(grade.results || [], 'wrong').length})`],
     ['flagged', `Đã đánh dấu (${filterReviewResults(grade.results || [], 'flagged').length})`],
     ['warning', `Có cảnh báo (${filterReviewResults(grade.results || [], 'warning').length})`]
   ].map(([key, label]) => (
@@ -860,6 +1006,31 @@ function renderResult() {
             ? `<span class="status-pill is-verified">${ICONS.checkCircle} Đúng</span>`
             : `<span class="status-pill is-wrong-badge">${ICONS.xCircle} Sai</span>`;
 
+        const reviewOptionsHtml = isExpanded
+          ? `<div class="review-options">` +
+              getOrderedOptionKeys(q).map((k) => {
+                const isRight = (r.correctKeys || []).includes(k);
+                const isChosen = (r.selectedKeys || []).includes(k);
+                let rowCls = 'review-opt-row';
+                let tagHtml = '';
+                if (isRight) {
+                  rowCls += ' is-correct';
+                  tagHtml = `<span class="review-opt-tag is-correct">${isChosen ? 'Bạn chọn · Đúng' : 'Đáp án đúng'}</span>`;
+                } else if (isChosen) {
+                  rowCls += ' is-wrong';
+                  tagHtml = `<span class="review-opt-tag is-wrong">Bạn chọn</span>`;
+                }
+                return (
+                  `<div class="${rowCls}">` +
+                    `<span class="review-opt-key">${escapeHtml(k)}.</span>` +
+                    `<span class="review-opt-text">${escapeHtml((q.options && q.options[k]) || '')}</span>` +
+                    `${tagHtml}` +
+                  `</div>`
+                );
+              }).join('') +
+            `</div>`
+          : '';
+
         return (
           `<div class="review-item">` +
             `<div class="review-head">` +
@@ -878,7 +1049,7 @@ function renderResult() {
               `<span>Đáp án chuẩn: <strong style="color:var(--emerald-text)">${escapeHtml(correctText)}</strong></span>` +
             `</div>` +
             `<div class="reveal-wrap${isExpanded ? ' is-open' : ''}">` +
-              `<div class="reveal-inner">${isExpanded ? renderExplanationBlock(q, false) : ''}</div>` +
+              `<div class="reveal-inner">${isExpanded ? reviewOptionsHtml + renderExplanationBlock(q, false) : ''}</div>` +
             `</div>` +
           `</div>`
         );
@@ -935,6 +1106,12 @@ function renderResult() {
 }
 
 function renderApp(navDir = 'fade') {
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    const tag = document.activeElement.tagName;
+    if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') {
+      document.activeElement.blur();
+    }
+  }
   state.navDir = navDir;
   renderHeader();
   if (state.screen === 'home') renderHome();
@@ -1009,6 +1186,8 @@ function startPracticeSession({ scopeKey, title, questions, resume }) {
     return;
   }
   state.homeNotice = '';
+  state.searchEmptyQuery = '';
+  state.navFilter = 'all';
   state.practiceScopeKey = scopeKey;
   state.practiceTitle = title;
   state.practiceQuestions = questions;
@@ -1036,6 +1215,8 @@ function startExamSession() {
     return;
   }
   state.homeNotice = '';
+  state.searchEmptyQuery = '';
+  state.navFilter = 'all';
   const session = createExamSession(pool, { count: state.examCount, shuffle: true });
   session.items.forEach((q) => {
     if (state.flaggedIds.has(q.id)) session.flags[q.id] = true;
@@ -1113,6 +1294,8 @@ function closeOverlays() {
   elBackdrop.classList.remove('is-open');
   elSheet.classList.remove('is-open');
   elConfirm.classList.remove('is-open');
+  elSheet.innerHTML = '';
+  elConfirm.innerHTML = '';
 }
 
 function openLightbox(src, title) {
@@ -1142,6 +1325,13 @@ document.addEventListener('submit', (e) => {
       excludeWarnings: state.excludeWarnings,
       searchQuery: query
     });
+    if (query && !qs.length) {
+      state.searchEmptyQuery = query;
+      state.homeNotice = '';
+      renderHome();
+      return;
+    }
+    state.searchEmptyQuery = '';
     startPracticeSession({
       scopeKey: query ? `__search__${query}` : 'ALL',
       title: query ? `Tìm: "${query}"` : 'Tất cả chuyên khoa',
@@ -1258,6 +1448,22 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  const navFilterBtn = e.target.closest('[data-nav-filter]');
+  if (navFilterBtn) {
+    state.navFilter = navFilterBtn.getAttribute('data-nav-filter') || 'all';
+    const isPractice = state.screen === 'practice';
+    const qs = isPractice ? state.practiceQuestions : (state.examSession ? state.examSession.items : []);
+    const activeIdx = isPractice ? state.practiceIndex : state.examIndex;
+    const sidebar = elScroll.querySelector('.desktop-sidebar');
+    if (sidebar) {
+      sidebar.innerHTML = renderNavigatorCard(isPractice ? 'practice' : 'exam', qs, activeIdx);
+    }
+    if (state.sheetOpen) {
+      openSheet();
+    }
+    return;
+  }
+
   const navTile = e.target.closest('[data-nav-idx]');
   if (navTile) {
     const idx = parseInt(navTile.getAttribute('data-nav-idx'), 10);
@@ -1297,17 +1503,26 @@ document.addEventListener('click', (e) => {
   if (act === 'toggle-theme') {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark');
     renderHeader();
+  } else if (act === 'clear-search') {
+    state.searchQuery = '';
+    state.searchEmptyQuery = '';
+    renderHome();
+    const inp = document.getElementById('home-search-input');
+    if (inp) inp.focus();
   } else if (act === 'toggle-duplicates') {
     state.excludeDuplicates = !state.excludeDuplicates;
+    state.searchEmptyQuery = '';
     persistPrefs();
     renderHome();
   } else if (act === 'toggle-warnings') {
     state.excludeWarnings = !state.excludeWarnings;
+    state.searchEmptyQuery = '';
     persistPrefs();
     renderHome();
   } else if (act === 'go-home') {
     stopExamTimer();
     closeOverlays();
+    state.searchEmptyQuery = '';
     state.screen = 'home';
     renderApp();
   } else if (act === 'start-practice-all') {
@@ -1381,8 +1596,9 @@ document.addEventListener('click', (e) => {
 elBackdrop.addEventListener('click', closeOverlays);
 document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
 elLightboxImg.addEventListener('click', () => elLightboxImg.classList.toggle('is-zoomed'));
+const elLightboxStage = document.getElementById('lightbox-stage');
 elLightbox.addEventListener('click', (e) => {
-  if (e.target === elLightbox) closeLightbox();
+  if (e.target === elLightbox || e.target === elLightboxStage) closeLightbox();
 });
 
 document.addEventListener('keydown', (e) => {
